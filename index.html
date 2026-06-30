@@ -1,0 +1,378 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Stopwatch</title>
+<style>
+  :root{
+    --bg: #0E1410;
+    --panel: #151D18;
+    --line: rgba(255,255,255,0.08);
+    --text: #EDEFE9;
+    --dim: #8C988E;
+    --accent: #4ADE80;
+    --accent-dim: rgba(74,222,128,0.15);
+    --amber: #F0B544;
+    --red: #E2654B;
+  }
+  *{box-sizing:border-box; margin:0; padding:0;}
+  body{
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'SF Mono','Consolas','Menlo',monospace;
+    min-height:100vh;
+    display:flex;
+    align-items:center;
+    justify-content:center;
+    padding: 24px;
+  }
+  .app{
+    width: 100%;
+    max-width: 420px;
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 18px;
+    padding: 36px 30px 28px;
+    box-shadow: 0 20px 60px rgba(0,0,0,0.4);
+  }
+  .label{
+    font-size: .7rem;
+    letter-spacing: .22em;
+    text-transform: uppercase;
+    color: var(--dim);
+    text-align:center;
+    margin-bottom: 6px;
+  }
+  .status{
+    font-size: .7rem;
+    text-align:center;
+    color: var(--accent);
+    height: 16px;
+    margin-bottom: 18px;
+    letter-spacing:.08em;
+    opacity:0;
+    transition: opacity .2s ease;
+  }
+  .status.show{ opacity:1; }
+  .status.paused{ color: var(--amber); }
+
+  .display{
+    text-align:center;
+    font-variant-numeric: tabular-nums;
+    font-size: clamp(2.6rem, 11vw, 3.4rem);
+    font-weight: 600;
+    letter-spacing: .01em;
+    display:flex;
+    align-items:baseline;
+    justify-content:center;
+    gap: 2px;
+  }
+  .display .ms{
+    font-size: 0.42em;
+    color: var(--dim);
+    margin-left: 4px;
+    width: 2.6ch;
+    display:inline-block;
+    text-align:left;
+  }
+
+  .ring{
+    width: 100%;
+    height: 3px;
+    background: var(--line);
+    border-radius: 2px;
+    margin: 26px 0 30px;
+    overflow:hidden;
+    position:relative;
+  }
+  .ring-fill{
+    position:absolute;
+    left:0; top:0; bottom:0;
+    width:0%;
+    background: var(--accent);
+    transition: width .05s linear;
+  }
+
+  .controls{
+    display:grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 12px;
+  }
+  button{
+    font-family: inherit;
+    font-size: .85rem;
+    letter-spacing:.04em;
+    text-transform: uppercase;
+    padding: 14px 0;
+    border-radius: 10px;
+    border: 1px solid var(--line);
+    background: transparent;
+    color: var(--text);
+    cursor:pointer;
+    transition: all .15s ease;
+  }
+  button:active{ transform: scale(0.97); }
+  button:disabled{
+    opacity:.35;
+    cursor: not-allowed;
+  }
+
+  #startBtn{
+    background: var(--accent);
+    color: #0E1410;
+    border-color: var(--accent);
+    font-weight:700;
+  }
+  #startBtn:hover:not(:disabled){ background: #5EEB91; }
+  #startBtn.pause-mode{
+    background: var(--amber);
+    border-color: var(--amber);
+  }
+  #startBtn.pause-mode:hover:not(:disabled){ background: #f5c46b; }
+
+  #lapBtn:hover:not(:disabled){
+    background: var(--accent-dim);
+    border-color: var(--accent);
+    color: var(--accent);
+  }
+  #resetBtn{
+    grid-column: span 2;
+    color: var(--red);
+    border-color: rgba(226,101,75,0.3);
+  }
+  #resetBtn:hover:not(:disabled){
+    background: rgba(226,101,75,0.1);
+    border-color: var(--red);
+  }
+
+  .laps{
+    margin-top: 26px;
+    max-height: 220px;
+    overflow-y: auto;
+  }
+  .laps::-webkit-scrollbar{ width: 6px; }
+  .laps::-webkit-scrollbar-thumb{ background: var(--line); border-radius: 3px; }
+
+  .lap-row{
+    display:grid;
+    grid-template-columns: 2.2em 1fr auto;
+    gap: 10px;
+    align-items:baseline;
+    padding: 10px 4px;
+    border-bottom: 1px solid var(--line);
+    font-size: .82rem;
+    animation: slideIn .25s ease;
+  }
+  .lap-row:last-child{ border-bottom:none; }
+  .lap-row .lap-num{ color: var(--dim); }
+  .lap-row .lap-split{ color: var(--dim); text-align:right; font-size: .76rem; }
+  .lap-row .lap-total{ text-align:right; }
+  .lap-row.fastest .lap-total{ color: var(--accent); }
+  .lap-row.slowest .lap-total{ color: var(--red); }
+
+  .empty-laps{
+    text-align:center;
+    color: var(--dim);
+    font-size: .8rem;
+    padding: 20px 0 4px;
+  }
+
+  @keyframes slideIn{
+    from{ opacity:0; transform: translateY(-6px); }
+    to{ opacity:1; transform: translateY(0); }
+  }
+</style>
+</head>
+<body>
+
+<div class="app">
+  <p class="label">Stopwatch</p>
+  <p class="status" id="status">Running</p>
+
+  <div class="display">
+    <span id="time">00:00:00</span><span class="ms" id="ms">.00</span>
+  </div>
+
+  <div class="ring"><div class="ring-fill" id="ringFill"></div></div>
+
+  <div class="controls">
+    <button id="startBtn">Start</button>
+    <button id="lapBtn" disabled>Lap</button>
+    <button id="resetBtn" disabled>Reset</button>
+  </div>
+
+  <div class="laps" id="laps">
+    <p class="empty-laps" id="emptyLaps">No laps recorded yet</p>
+  </div>
+</div>
+
+<script>
+  const timeEl = document.getElementById('time');
+  const msEl = document.getElementById('ms');
+  const startBtn = document.getElementById('startBtn');
+  const lapBtn = document.getElementById('lapBtn');
+  const resetBtn = document.getElementById('resetBtn');
+  const lapsEl = document.getElementById('laps');
+  const emptyLaps = document.getElementById('emptyLaps');
+  const statusEl = document.getElementById('status');
+  const ringFill = document.getElementById('ringFill');
+
+  let running = false;
+  let startTimestamp = 0;
+  let elapsedBeforePause = 0;
+  let rafId = null;
+  let laps = [];
+  let lastLapTotal = 0;
+
+  function formatTime(totalMs){
+    const h = Math.floor(totalMs / 3600000);
+    const m = Math.floor((totalMs % 3600000) / 60000);
+    const s = Math.floor((totalMs % 60000) / 1000);
+    const cs = Math.floor((totalMs % 1000) / 10); // centiseconds
+
+    const pad = (n, len=2) => String(n).padStart(len, '0');
+    return {
+      main: `${pad(h)}:${pad(m)}:${pad(s)}`,
+      ms: `.${pad(cs)}`
+    };
+  }
+
+  function getElapsed(){
+    if(running){
+      return elapsedBeforePause + (performance.now() - startTimestamp);
+    }
+    return elapsedBeforePause;
+  }
+
+  function tick(){
+    const elapsed = getElapsed();
+    const { main, ms } = formatTime(elapsed);
+    timeEl.textContent = main;
+    msEl.textContent = ms;
+
+    // Ring fills over each 60-second cycle for a sense of motion
+    const cycle = (elapsed % 60000) / 60000 * 100;
+    ringFill.style.width = cycle + '%';
+
+    if(running){
+      rafId = requestAnimationFrame(tick);
+    }
+  }
+
+  function start(){
+    running = true;
+    startTimestamp = performance.now();
+
+    startBtn.textContent = 'Pause';
+    startBtn.classList.add('pause-mode');
+    lapBtn.disabled = false;
+    resetBtn.disabled = false;
+
+    statusEl.textContent = 'Running';
+    statusEl.classList.remove('paused');
+    statusEl.classList.add('show');
+
+    rafId = requestAnimationFrame(tick);
+  }
+
+  function pause(){
+    running = false;
+    elapsedBeforePause = getElapsed();
+    cancelAnimationFrame(rafId);
+
+    startBtn.textContent = 'Resume';
+    startBtn.classList.remove('pause-mode');
+
+    statusEl.textContent = 'Paused';
+    statusEl.classList.add('paused');
+  }
+
+  function reset(){
+    running = false;
+    cancelAnimationFrame(rafId);
+    elapsedBeforePause = 0;
+    lastLapTotal = 0;
+    laps = [];
+
+    timeEl.textContent = '00:00:00';
+    msEl.textContent = '.00';
+    ringFill.style.width = '0%';
+
+    startBtn.textContent = 'Start';
+    startBtn.classList.remove('pause-mode');
+    lapBtn.disabled = true;
+    resetBtn.disabled = true;
+
+    statusEl.classList.remove('show', 'paused');
+
+    renderLaps();
+  }
+
+  function recordLap(){
+    const total = getElapsed();
+    const split = total - lastLapTotal;
+    lastLapTotal = total;
+    laps.unshift({ num: laps.length + 1, total, split });
+    renderLaps();
+  }
+
+  function renderLaps(){
+    lapsEl.innerHTML = '';
+
+    if(laps.length === 0){
+      lapsEl.appendChild(emptyLaps);
+      return;
+    }
+
+    const splits = laps.map(l => l.split);
+    const fastest = Math.min(...splits);
+    const slowest = Math.max(...splits);
+    const showMarkers = laps.length > 1;
+
+    laps.forEach(lap => {
+      const row = document.createElement('div');
+      row.className = 'lap-row';
+      if(showMarkers && lap.split === fastest) row.classList.add('fastest');
+      if(showMarkers && lap.split === slowest) row.classList.add('slowest');
+
+      const num = document.createElement('span');
+      num.className = 'lap-num';
+      num.textContent = 'L' + lap.num;
+
+      const splitEl = document.createElement('span');
+      splitEl.className = 'lap-split';
+      splitEl.textContent = '+' + formatTime(lap.split).main + formatTime(lap.split).ms;
+
+      const totalEl = document.createElement('span');
+      totalEl.className = 'lap-total';
+      totalEl.textContent = formatTime(lap.total).main + formatTime(lap.total).ms;
+
+      row.appendChild(num);
+      row.appendChild(splitEl);
+      row.appendChild(totalEl);
+      lapsEl.appendChild(row);
+    });
+  }
+
+  startBtn.addEventListener('click', () => {
+    if(running){ pause(); } else { start(); }
+  });
+  lapBtn.addEventListener('click', recordLap);
+  resetBtn.addEventListener('click', reset);
+
+  // Keyboard shortcuts: Space = start/pause, L = lap, R = reset
+  document.addEventListener('keydown', (e) => {
+    if(e.code === 'Space'){
+      e.preventDefault();
+      startBtn.click();
+    } else if(e.key.toLowerCase() === 'l' && !lapBtn.disabled){
+      lapBtn.click();
+    } else if(e.key.toLowerCase() === 'r' && !resetBtn.disabled){
+      resetBtn.click();
+    }
+  });
+</script>
+
+</body>
+</html>
